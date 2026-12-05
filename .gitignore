@@ -8,3 +8,6 @@ dist/
 
 # Archive scans: private, never committed
 dataset/
+
+# Cleaned pages produced from the archive scans: private, never committed
+cleaned/
