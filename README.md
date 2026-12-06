@@ -80,13 +80,15 @@ In the debug images, the middle panel shows black for kept ink, blue for the dar
 ## How it works
 
 The numbers match the steps of the diagram above.
+Each step is a class in [steps.py](src/image_cleaner/steps.py), and the pipeline is the list of steps built by `build_pipeline` in [pipeline.py](src/image_cleaner/pipeline.py).
+A step that is turned off in the settings is left out of that list.
 
-1. **Paper:** a local maximum filter estimates the paper colour at each pixel. Dividing by it flattens yellowing, stains and folds.
-2. **Thresholds:** a three-class Otsu split of the page's darkness separates paper, show-through and ink.
-3. **Recto ink:** pixels darker than the ink threshold are seeds. Kept ink grows from them, a few pixels at most, into fainter pixels. Show-through is faint and blurred, so it rarely reaches the ink threshold and is dropped. The faint ends of recto strokes touch dark parts, so they are kept.
-4. **Ruled lines:** long, thin horizontal runs are removed where no thicker stroke covers them.
-5. **Rust:** reddish areas are measured one at a time, and those whose median redness (Lab a*) is that of rust are removed. Reddish-brown ink is much less red. Black ink crossing a stain is not reddish, so it is kept.
-6. **Specks:** tiny components are removed. Kept pixels keep their gray level; everything else becomes white.
+1. **Paper** (`FlattenPaper`): a local maximum filter estimates the paper colour at each pixel. Dividing by it flattens yellowing, stains and folds.
+2. **Thresholds** (`SplitDarkness`): a three-class Otsu split of the page's darkness separates paper, show-through and ink.
+3. **Recto ink** (`KeepRectoInk`): pixels darker than the ink threshold are seeds. Kept ink grows from them, a few pixels at most, into fainter pixels. Show-through is faint and blurred, so it rarely reaches the ink threshold and is dropped. The faint ends of recto strokes touch dark parts, so they are kept.
+4. **Ruled lines** (`RemoveRuledLines`): long, thin horizontal runs are removed where no thicker stroke covers them.
+5. **Rust** (`RemoveRust`): reddish areas are measured one at a time, and those whose median redness (Lab a*) is that of rust are removed. Reddish-brown ink is much less red. Black ink crossing a stain is not reddish, so it is kept.
+6. **Specks** (`RemoveSpecks`): tiny components are removed. Kept pixels keep their gray level; everything else becomes white.
 
 ## Known limitations
 
