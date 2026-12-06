@@ -8,15 +8,26 @@ import sys
 from pathlib import Path
 
 from . import __version__
-from .batch import BatchError, discover, read_records, run
+from .batch import BatchError, PageEvent, run, status
 from .config import Settings, load_settings
+
+
+def _print_page(event: PageEvent) -> None:
+    width = len(str(event.total))
+    prefix = f"[{event.index:>{width}}/{event.total}] {event.source.name}"
+    if event.error is not None:
+        print(f"{prefix}: FAILED ({event.error})", flush=True)
+    elif event.record["flags"]:
+        print(f"{prefix}: flagged ({'; '.join(event.record['flags'])})", flush=True)
+    else:
+        print(f"{prefix}: done", flush=True)
 
 
 def _cmd_run(args: argparse.Namespace) -> int:
     try:
         settings = load_settings(args.config)
         summary = run(args.input, args.output, settings, jobs=args.jobs, debug=args.debug,
-                      progress=lambda line: print(line, flush=True))
+                      on_page=_print_page)
     except (BatchError, ValueError, OSError) as error:
         print(f"image-cleaner: {error}", file=sys.stderr)
         return 2
@@ -33,17 +44,14 @@ def _cmd_report(args: argparse.Namespace) -> int:
     if not args.output.is_dir():
         print(f"image-cleaner: output folder not found: {args.output}", file=sys.stderr)
         return 2
-    records = read_records(args.output)
+    try:
+        records, pending = status(args.output, args.input)
+    except (BatchError, OSError) as error:
+        print(f"image-cleaner: {error}", file=sys.stderr)
+        return 2
     flagged = [r for r in records if r.get("flags")]
     line = f"{len(records)} page(s) done, {len(flagged)} flagged for review"
-    if args.input is not None:
-        try:
-            pages = discover(args.input)
-        except (BatchError, OSError) as error:
-            print(f"image-cleaner: {error}", file=sys.stderr)
-            return 2
-        done = {r.get("source") for r in records}
-        pending = [p.name for p in pages if p.name not in done]
+    if pending is not None:
         line += f", {len(pending)} pending"
     print(line)
     for record in flagged:
@@ -94,6 +102,3 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     return args.handler(args)
 
-
-if __name__ == "__main__":
-    sys.exit(main())

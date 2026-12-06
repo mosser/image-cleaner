@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "image-cleaner"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Remove verso show-through from scanned archive documents, keeping only the recto text."
 license = "MIT"
 requires-python = ">=3.12"
@@ -16,5 +16,9 @@ image-cleaner = "image_cleaner.cli:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.dynamic]
+version = {attr = "image_cleaner.__version__"}
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["tests"]

@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-import dataclasses
 import hashlib
 import json
 import tomllib
-from dataclasses import dataclass, fields
+from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
 
@@ -54,9 +53,19 @@ class Settings:
     flag_max_ink: float = 0.25
     flag_min_separation: float = 0.12
 
+    def __post_init__(self) -> None:
+        """Each value must have the type of its default; an int is accepted,
+        and converted, where a float is expected."""
+        for f in fields(self):
+            expected, value = type(f.default), getattr(self, f.name)
+            if expected is float and type(value) is int:
+                object.__setattr__(self, f.name, float(value))
+            elif type(value) is not expected:
+                raise ValueError(f"setting {f.name!r} must be {expected.__name__}")
+
     def fingerprint(self) -> str:
         """Short, stable hash of the settings."""
-        payload = json.dumps(dataclasses.asdict(self), sort_keys=True)
+        payload = json.dumps(asdict(self), sort_keys=True)
         return hashlib.sha256(payload.encode()).hexdigest()[:12]
 
     def to_toml(self) -> str:
@@ -76,17 +85,10 @@ def load_settings(path: Path | None) -> Settings:
     if path is None:
         return Settings()
     data = tomllib.loads(path.read_text(encoding="utf-8"))
-    known = {f.name: f.type for f in fields(Settings)}
-    unknown = sorted(set(data) - set(known))
+    unknown = sorted(set(data) - {f.name for f in fields(Settings)})
     if unknown:
         raise ValueError(f"unknown setting(s) in {path}: {', '.join(unknown)}")
-    defaults = Settings()
-    values = {}
-    for name, value in data.items():
-        expected = type(getattr(defaults, name))
-        if expected is float and isinstance(value, int) and not isinstance(value, bool):
-            value = float(value)
-        if not isinstance(value, expected) or (expected is int and isinstance(value, bool)):
-            raise ValueError(f"setting {name!r} in {path} must be {expected.__name__}")
-        values[name] = value
-    return Settings(**values)
+    try:
+        return Settings(**data)
+    except ValueError as error:
+        raise ValueError(f"{path}: {error}") from None

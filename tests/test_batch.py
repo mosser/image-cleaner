@@ -26,14 +26,10 @@ def scans(tmp_path: Path) -> Path:
     return folder
 
 
-def quiet(_line: str) -> None:
-    pass
-
-
 def test_run_cleans_every_scan_and_leaves_inputs_intact(scans, tmp_path):
     before = digest(scans)
     out = tmp_path / "out"
-    summary = run(scans, out, Settings(), progress=quiet)
+    summary = run(scans, out, Settings())
     assert (summary.total, summary.done, summary.failed) == (3, 3, 0)
     assert digest(scans) == before
     for i in range(3):
@@ -48,19 +44,19 @@ def test_run_cleans_every_scan_and_leaves_inputs_intact(scans, tmp_path):
 
 def test_second_run_skips_done_pages_and_replaces_nothing(scans, tmp_path):
     out = tmp_path / "out"
-    run(scans, out, Settings(), progress=quiet)
+    run(scans, out, Settings())
     stamps = {p.name: p.stat().st_mtime_ns for p in out.iterdir() if p.is_file()}
-    summary = run(scans, out, Settings(), progress=quiet)
+    summary = run(scans, out, Settings())
     assert (summary.skipped, summary.done) == (3, 0)
     assert {p.name: p.stat().st_mtime_ns for p in out.iterdir() if p.is_file()} == stamps
 
 
 def test_interrupted_page_is_resumed_without_replacing_its_image(scans, tmp_path):
     out = tmp_path / "out"
-    run(scans, out, Settings(), progress=quiet)
+    run(scans, out, Settings())
     (out / "page-1.json").unlink()  # as if the run stopped before the record
     image_stamp = (out / "page-1.png").stat().st_mtime_ns
-    summary = run(scans, out, Settings(), progress=quiet)
+    summary = run(scans, out, Settings())
     assert (summary.skipped, summary.done) == (2, 1)
     assert (out / "page-1.json").exists()
     assert (out / "page-1.png").stat().st_mtime_ns == image_stamp
@@ -70,29 +66,29 @@ def test_failed_page_does_not_stop_the_batch_and_is_retried(scans, tmp_path):
     broken = scans / "page-9.jpg"
     broken.write_bytes(b"not an image")
     out = tmp_path / "out"
-    summary = run(scans, out, Settings(), progress=quiet)
+    summary = run(scans, out, Settings())
     assert (summary.done, summary.failed) == (3, 1)
     assert not (out / "page-9.json").exists()
     cv2.imwrite(str(broken), make_page(shape=(300, 400))[0])
-    summary = run(scans, out, Settings(), progress=quiet)
+    summary = run(scans, out, Settings())
     assert (summary.skipped, summary.done, summary.failed) == (3, 1, 0)
 
 
 def test_parallel_run(scans, tmp_path):
-    summary = run(scans, tmp_path / "out", Settings(), jobs=2, progress=quiet)
+    summary = run(scans, tmp_path / "out", Settings(), jobs=2)
     assert (summary.done, summary.failed) == (3, 0)
 
 
 def test_other_settings_are_refused_in_the_same_output_folder(scans, tmp_path):
     out = tmp_path / "out"
-    run(scans, out, Settings(), progress=quiet)
+    run(scans, out, Settings())
     with pytest.raises(BatchError, match="other settings"):
-        run(scans, out, Settings(growth_radius=2), progress=quiet)
+        run(scans, out, Settings(growth_radius=2))
 
 
 def test_output_folder_must_differ_from_input(scans):
     with pytest.raises(BatchError, match="must differ"):
-        run(scans, scans, Settings(), progress=quiet)
+        run(scans, scans, Settings())
 
 
 def test_scans_sharing_a_name_are_refused(scans):

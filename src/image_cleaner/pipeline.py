@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import cv2
 import numpy as np
@@ -17,8 +17,8 @@ class Result:
     """Output of cleaning one page."""
 
     image: np.ndarray  # grayscale uint8, recto ink on white
-    metrics: dict = field(default_factory=dict)
-    flags: list[str] = field(default_factory=list)
+    metrics: dict
+    flags: list[str]
     debug: np.ndarray | None = None  # BGR uint8 panel, only when asked
 
 
@@ -31,7 +31,7 @@ def estimate_background(gray: np.ndarray, window: int) -> np.ndarray:
     k = max(3, (window // scale) | 1)
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))
     paper = cv2.dilate(small, kernel)
-    paper = cv2.medianBlur(paper, k if k <= 255 else 255)
+    paper = cv2.medianBlur(paper, min(k, 255))
     return cv2.resize(paper, (w, h), interpolation=cv2.INTER_LINEAR)
 
 
@@ -48,13 +48,12 @@ def page_thresholds(darkness: np.ndarray, settings: Settings) -> tuple[float, fl
     Returns (low, high, separation)."""
     sample = darkness[::2, ::2].ravel()
     try:
-        t1, t2 = threshold_multiotsu(sample, classes=3, nbins=256)
+        t1, t2 = map(float, threshold_multiotsu(sample, classes=3, nbins=256))
     except ValueError:  # flat image: a single grey level
         t1 = t2 = 1.0
-    high = max(float(t2), settings.min_strong_darkness)
-    low = float(t1) + settings.low_ratio * (float(t2) - float(t1))
-    low = min(low, high)
-    return low, high, float(t2) - float(t1)
+    high = max(t2, settings.min_strong_darkness)
+    low = min(t1 + settings.low_ratio * (t2 - t1), high)
+    return low, high, t2 - t1
 
 
 def grow(seeds: np.ndarray, allowed: np.ndarray, radius: int) -> np.ndarray:
@@ -71,14 +70,17 @@ def grow(seeds: np.ndarray, allowed: np.ndarray, radius: int) -> np.ndarray:
 
 def rust_mask(bgr: np.ndarray, settings: Settings) -> tuple[np.ndarray, int]:
     """Pixels of rust stains, and how many rust areas. See `Settings` for the rule."""
-    lab = cv2.cvtColor(bgr, cv2.COLOR_BGR2LAB).astype(np.float32)
-    a, b = lab[..., 1] - 128.0, lab[..., 2] - 128.0
-    hue = np.degrees(np.arctan2(b, a))
-    reddish = (a >= settings.rust_region_redness) & (hue >= 0) & (hue <= settings.rust_hue_max)
+    lab = cv2.cvtColor(bgr, cv2.COLOR_BGR2LAB)
+    a = lab[..., 1].astype(np.int16) - 128
+    b = lab[..., 2].astype(np.int16) - 128
+    # Few pixels are red enough: compute the hue angle for those only.
+    reddish = a >= settings.rust_region_redness
+    hue = np.degrees(np.arctan2(b[reddish], a[reddish]))
+    reddish[reddish] = (hue >= 0) & (hue <= settings.rust_hue_max)
     count, labels = cv2.connectedComponents(reddish.view(np.uint8), connectivity=8)
     if count <= 1:
         return np.zeros(reddish.shape, dtype=bool), 0
-    median = np.asarray(ndimage.median(a, labels, index=np.arange(1, count)))
+    median = np.asarray(ndimage.median(a[reddish], labels[reddish], index=np.arange(1, count)))
     is_rust = np.zeros(count, dtype=bool)
     is_rust[1:] = median >= settings.rust_min_redness
     return is_rust[labels], int(is_rust.sum())
@@ -133,7 +135,7 @@ def clean(bgr: np.ndarray, settings: Settings, debug: bool = False) -> Result:
 
     total = kept.size
     ink = float(kept.sum()) / total
-    candidates = float((darkness >= float(low)).sum()) / total
+    candidates = float(weak.sum()) / total
     metrics = {
         "threshold_low": round(low, 4),
         "threshold_high": round(high, 4),

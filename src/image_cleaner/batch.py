@@ -22,6 +22,7 @@ import json
 import logging
 import os
 import time
+from collections.abc import Callable, Iterator
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import dataclass
 from pathlib import Path
@@ -38,6 +39,7 @@ SETTINGS_FILE = "settings.toml"
 TMP_SUFFIX = ".tmp"
 
 log = logging.getLogger("image_cleaner")
+log.setLevel(logging.INFO)
 
 
 class BatchError(Exception):
@@ -51,6 +53,33 @@ class Summary:
     done: int
     failed: int
     flagged: int
+
+
+@dataclass(frozen=True)
+class PageEvent:
+    """What happened to one page, as `run` reports it."""
+
+    index: int  # 1-based, in order of completion
+    total: int  # pages to clean in this run
+    source: Path
+    record: dict | None  # None if the page failed
+    error: Exception | None = None
+
+
+@dataclass(frozen=True)
+class PageFiles:
+    """The output files of one source page. The record is written last:
+    a page is done when its record exists."""
+
+    image: Path
+    record: Path
+    debug: Path
+
+    @classmethod
+    def of(cls, source: Path, output_dir: Path) -> PageFiles:
+        stem = source.stem
+        return cls(output_dir / f"{stem}.png", output_dir / f"{stem}.json",
+                   output_dir / "debug" / f"{stem}.jpg")
 
 
 def discover(input_dir: Path) -> list[Path]:
@@ -89,7 +118,6 @@ def write_new(path: Path, data: bytes) -> bool:
         if path.exists():
             return False
         os.rename(tmp, path)
-        return True
     finally:
         tmp.unlink(missing_ok=True)
     return True
@@ -117,11 +145,10 @@ def check_settings(output_dir: Path, settings: Settings) -> None:
         )
 
 
-def read_image(path: Path) -> np.ndarray:
-    data = np.fromfile(path, dtype=np.uint8)
-    image = cv2.imdecode(data, cv2.IMREAD_COLOR)
+def decode(raw: bytes, name: str) -> np.ndarray:
+    image = cv2.imdecode(np.frombuffer(raw, dtype=np.uint8), cv2.IMREAD_COLOR)
     if image is None:
-        raise ValueError(f"cannot decode image {path.name}")
+        raise ValueError(f"cannot decode image {name}")
     return image
 
 
@@ -135,19 +162,17 @@ def encode(image: np.ndarray, ext: str, params: tuple[int, ...] = ()) -> bytes:
 def process_page(source: Path, output_dir: Path, settings: Settings, debug: bool) -> dict:
     """Clean one page and write its files. Runs in a worker process."""
     started = time.monotonic()
-    raw = source.read_bytes()
-    result = clean(read_image(source), settings, debug=debug)
-    write_new(output_dir / f"{source.stem}.png", encode(result.image, ".png"))
+    files = PageFiles.of(source, output_dir)
+    raw = source.read_bytes()  # read once: the hash is of the bytes cleaned
+    result = clean(decode(raw, source.name), settings, debug=debug)
+    write_new(files.image, encode(result.image, ".png"))
     if debug and result.debug is not None:
-        (output_dir / "debug").mkdir(exist_ok=True)
-        write_new(
-            output_dir / "debug" / f"{source.stem}.jpg",
-            encode(result.debug, ".jpg", (cv2.IMWRITE_JPEG_QUALITY, 85)),
-        )
+        files.debug.parent.mkdir(exist_ok=True)
+        write_new(files.debug, encode(result.debug, ".jpg", (cv2.IMWRITE_JPEG_QUALITY, 85)))
     record = {
         "source": source.name,
         "source_sha256": hashlib.sha256(raw).hexdigest(),
-        "output": f"{source.stem}.png",
+        "output": files.image.name,
         "tool_version": __version__,
         "settings": settings.fingerprint(),
         "seconds": round(time.monotonic() - started, 2),
@@ -155,8 +180,29 @@ def process_page(source: Path, output_dir: Path, settings: Settings, debug: bool
         "flags": result.flags,
     }
     payload = json.dumps(record, indent=2, ensure_ascii=False) + "\n"
-    write_new(output_dir / f"{source.stem}.json", payload.encode("utf-8"))
+    write_new(files.record, payload.encode("utf-8"))
     return record
+
+
+def _outcomes(todo: list[Path], output_dir: Path, settings: Settings, jobs: int,
+              debug: bool) -> Iterator[tuple[Path, dict | None, Exception | None]]:
+    """Clean the pages, one at a time or in worker processes, and yield
+    (source, record, error) as each page finishes. A failure never stops the batch."""
+    if jobs <= 1:
+        for source in todo:
+            try:
+                yield source, process_page(source, output_dir, settings, debug), None
+            except Exception as error:
+                yield source, None, error
+        return
+    # One OpenCV thread per worker: the workers already use every core.
+    with ProcessPoolExecutor(max_workers=jobs, initializer=cv2.setNumThreads, initargs=(1,)) as pool:
+        futures = {pool.submit(process_page, s, output_dir, settings, debug): s for s in todo}
+        for future in as_completed(futures):
+            try:
+                yield futures[future], future.result(), None
+            except Exception as error:
+                yield futures[future], None, error
 
 
 def run(
@@ -165,7 +211,7 @@ def run(
     settings: Settings,
     jobs: int = 1,
     debug: bool = False,
-    progress=print,
+    on_page: Callable[[PageEvent], None] | None = None,
 ) -> Summary:
     input_dir, output_dir = input_dir.resolve(), output_dir.resolve()
     if not input_dir.is_dir():
@@ -177,62 +223,42 @@ def run(
     output_dir.mkdir(parents=True, exist_ok=True)
     check_settings(output_dir, settings)
     remove_stale_temporaries(output_dir)
-    _start_log(output_dir)
-    log.info("image-cleaner %s, settings %s, %d page(s) in %s",
-             __version__, settings.fingerprint(), len(pages), input_dir)
+    handler = _open_log(output_dir)
+    log.addHandler(handler)
+    try:
+        log.info("image-cleaner %s, settings %s, %d page(s) in %s",
+                 __version__, settings.fingerprint(), len(pages), input_dir)
+        todo = [p for p in pages if not PageFiles.of(p, output_dir).record.exists()]
+        skipped = len(pages) - len(todo)
+        if skipped:
+            log.info("%d page(s) already done, skipped", skipped)
 
-    todo = [p for p in pages if not (output_dir / f"{p.stem}.json").exists()]
-    skipped = len(pages) - len(todo)
-    if skipped:
-        log.info("%d page(s) already done, skipped", skipped)
-        progress(f"{skipped} page(s) already done, skipped")
-
-    done = failed = flagged = 0
-    width = len(str(len(todo)))
-
-    def report(index: int, source: Path, record: dict | None, error: BaseException | None) -> None:
-        nonlocal done, failed, flagged
-        prefix = f"[{index:>{width}}/{len(todo)}] {source.name}"
-        if error is not None:
-            failed += 1
-            log.error("%s: failed: %s", source.name, error)
-            progress(f"{prefix}: FAILED ({error})")
-            return
-        done += 1
-        if record["flags"]:
-            flagged += 1
-            log.warning("%s: flagged: %s", source.name, "; ".join(record["flags"]))
-            progress(f"{prefix}: flagged ({'; '.join(record['flags'])})")
-        else:
-            log.info("%s: done", source.name)
-            progress(f"{prefix}: done")
-
-    if jobs <= 1:
-        for index, source in enumerate(todo, 1):
-            try:
-                record = process_page(source, output_dir, settings, debug)
-            except Exception as error:  # one bad page must not stop the batch
-                report(index, source, None, error)
+        done = failed = flagged = 0
+        outcomes = _outcomes(todo, output_dir, settings, jobs, debug)
+        for index, (source, record, error) in enumerate(outcomes, 1):
+            if error is not None:
+                failed += 1
+                log.error("%s: failed: %s", source.name, error)
             else:
-                report(index, source, record, None)
-    else:
-        with ProcessPoolExecutor(max_workers=jobs) as pool:
-            futures = {pool.submit(process_page, s, output_dir, settings, debug): s for s in todo}
-            for index, future in enumerate(as_completed(futures), 1):
-                source = futures[future]
-                try:
-                    record = future.result()
-                except Exception as error:
-                    report(index, source, None, error)
+                done += 1
+                if record["flags"]:
+                    flagged += 1
+                    log.warning("%s: flagged: %s", source.name, "; ".join(record["flags"]))
                 else:
-                    report(index, source, record, None)
+                    log.info("%s: done", source.name)
+            if on_page is not None:
+                on_page(PageEvent(index, len(todo), source, record, error))
 
-    summary = Summary(len(pages), skipped, done, failed, flagged)
-    log.info("finished: %s", summary)
-    return summary
+        summary = Summary(len(pages), skipped, done, failed, flagged)
+        log.info("finished: %s", summary)
+        return summary
+    finally:
+        log.removeHandler(handler)
+        handler.close()
 
 
-def _start_log(output_dir: Path) -> None:
+def _open_log(output_dir: Path) -> logging.Handler:
+    """A handler writing to a new logs/run-<time>.log file."""
     logs = output_dir / "logs"
     logs.mkdir(exist_ok=True)
     stamp = time.strftime("%Y%m%d-%H%M%S")
@@ -241,21 +267,31 @@ def _start_log(output_dir: Path) -> None:
     while path.exists():
         suffix += 1
         path = logs / f"run-{stamp}-{suffix}.log"
-    for handler in list(log.handlers):
-        log.removeHandler(handler)
-        handler.close()
     handler = logging.FileHandler(path, mode="x", encoding="utf-8")
     handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
-    log.addHandler(handler)
-    log.setLevel(logging.INFO)
-    log.propagate = False
+    return handler
 
 
-def read_records(output_dir: Path) -> list[dict]:
-    records = []
-    for path in sorted(output_dir.glob("*.json")):
-        try:
-            records.append(json.loads(path.read_text(encoding="utf-8")))
-        except (OSError, json.JSONDecodeError):
-            continue
-    return records
+def read_record(path: Path) -> dict | None:
+    """A page record, or None if the file is missing or is not a record."""
+    try:
+        record = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    return record if isinstance(record, dict) and "source" in record else None
+
+
+def status(output_dir: Path, input_dir: Path | None = None) -> tuple[list[dict], list[Path] | None]:
+    """The records of the pages done, and the pages still pending (None
+    without `input_dir`). Done means the same thing as for `run`."""
+    if input_dir is None:
+        records = [read_record(p) for p in sorted(output_dir.glob("*.json"))]
+        return [r for r in records if r is not None], None
+    records, pending = [], []
+    for page in discover(input_dir):
+        record = read_record(PageFiles.of(page, output_dir).record)
+        if record is None:
+            pending.append(page)
+        else:
+            records.append(record)
+    return records, pending

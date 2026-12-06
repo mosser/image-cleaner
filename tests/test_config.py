@@ -1,5 +1,3 @@
-import tomllib
-
 import pytest
 
 from image_cleaner.config import Settings, load_settings
@@ -37,8 +35,13 @@ def test_wrong_type_is_refused(tmp_path, line):
 def test_toml_round_trip(tmp_path):
     path = tmp_path / "s.toml"
     path.write_text(Settings().to_toml())
-    assert tomllib.loads(path.read_text())
     assert load_settings(path) == Settings()
+
+
+def test_settings_built_in_code_are_checked_too():
+    assert Settings(low_ratio=1).low_ratio == 1.0
+    with pytest.raises(ValueError, match="must be int"):
+        Settings(growth_radius=True)
 
 
 def test_fingerprint_changes_with_settings():
