@@ -12,19 +12,24 @@ It also removes:
 
 When in doubt it keeps ink: losing a faint recto stroke is worse than leaving some show-through.
 
+![The pipeline: a scan goes through four stages (flatten paper, split darkness, keep recto ink, remove non-text) and becomes a grayscale PNG with a JSON record.](docs/pipeline.svg)
+
 ## Install
 
 Requires Python 3.14 and [pipenv](https://pipenv.pypa.io/). Dependencies are pinned in `Pipfile`.
 
 ```sh
 pipenv install            # add --dev to run the tests
-pipenv run image-cleaner --help
+pipenv shell              # a shell with the image-cleaner command; leave it with `exit`
+image-cleaner --help
 ```
+
+The commands below are typed in that shell.
 
 ## Use
 
 ```sh
-pipenv run image-cleaner run scans/ cleaned/
+image-cleaner run scans/ cleaned/
 ```
 
 `scans/` is a flat folder of `.jpg`, `.jpeg`, `.png`, `.tif` or `.tiff` files.
@@ -52,7 +57,7 @@ A run with different settings is refused in that folder: use a new output folder
 ### Reviewing
 
 ```sh
-pipenv run image-cleaner report cleaned/ --input scans/
+image-cleaner report cleaned/ --input scans/
 ```
 
 prints how many pages are done and pending, and lists the pages flagged for review:
@@ -64,7 +69,7 @@ prints how many pages are done and pending, and lists the pages flagged for revi
 ### Settings
 
 ```sh
-pipenv run image-cleaner settings > my-settings.toml
+image-cleaner settings > my-settings.toml
 ```
 
 prints the defaults, each documented in [config.py](src/image_cleaner/config.py).
@@ -73,6 +78,8 @@ A settings file may contain only the values to change.
 In the debug images, the middle panel shows black for kept ink, blue for the darkest strokes the kept ink grows from, red for removed show-through, and orange for removed rust.
 
 ## How it works
+
+The numbers match the steps of the diagram above.
 
 1. **Paper:** a local maximum filter estimates the paper colour at each pixel. Dividing by it flattens yellowing, stains and folds.
 2. **Thresholds:** a three-class Otsu split of the page's darkness separates paper, show-through and ink.
@@ -91,7 +98,8 @@ In the debug images, the middle panel shows black for kept ink, blue for the dar
 
 ```sh
 pipenv install --dev
-pipenv run pytest
+pipenv shell
+pytest
 ```
 
 The tests use synthetic pages whose true recto is known. They check that recto ink is kept and that show-through and rust are removed.

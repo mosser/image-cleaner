@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1130 290" width="1130" height="290" role="img" aria-labelledby="title desc">
+  <title id="title">image-cleaner pipeline</title>
+  <desc id="desc">Each scan goes through four stages: flatten the paper, split the page's darkness into paper, show-through and ink, keep the recto ink by growing it from dark seeds, and remove ruled lines, rust stains and specks. The result is a grayscale PNG and a JSON record. In a batch, pages with a record are skipped and no file is ever replaced.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#57606a"/>
+    </marker>
+    <style>
+      .box { fill: #f6f8fa; stroke: #8c959f; stroke-width: 1.2; }
+      .io { fill: #ffffff; stroke: #57606a; stroke-width: 1.2; stroke-dasharray: 5 4; }
+      .step { fill: #ddf4ff; stroke: #0969da; stroke-width: 1.2; }
+      .head { font: 600 15px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1f2328; }
+      .num { font: 700 13px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #0969da; }
+      .body { font: 13px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #424a53; }
+      .note { font: 13px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #57606a; }
+      .arrow { stroke: #57606a; stroke-width: 1.6; fill: none; }
+    </style>
+  </defs>
+
+  <rect x="0" y="0" width="1130" height="290" fill="#ffffff"/>
+
+  <!-- Input -->
+  <rect class="io" x="10" y="30" width="160" height="170" rx="10"/>
+  <text class="head" x="90" y="62" text-anchor="middle">Scan</text>
+  <text class="body" x="90" y="92" text-anchor="middle">JPEG, PNG or TIFF</text>
+  <text class="body" x="90" y="116" text-anchor="middle">recto ink</text>
+  <text class="body" x="90" y="136" text-anchor="middle">+ verso show-through</text>
+  <text class="body" x="90" y="156" text-anchor="middle">+ rust, lines, stains</text>
+
+  <!-- 1 Paper -->
+  <rect class="step" x="200" y="30" width="160" height="170" rx="10"/>
+  <text class="num" x="280" y="56" text-anchor="middle">1</text>
+  <text class="head" x="280" y="76" text-anchor="middle">Flatten paper</text>
+  <text class="body" x="280" y="106" text-anchor="middle">estimate the paper</text>
+  <text class="body" x="280" y="126" text-anchor="middle">colour at each pixel,</text>
+  <text class="body" x="280" y="146" text-anchor="middle">then divide it out:</text>
+  <text class="body" x="280" y="166" text-anchor="middle">yellowing and folds go</text>
+
+  <!-- 2 Thresholds -->
+  <rect class="step" x="390" y="30" width="160" height="170" rx="10"/>
+  <text class="num" x="470" y="56" text-anchor="middle">2</text>
+  <text class="head" x="470" y="76" text-anchor="middle">Split darkness</text>
+  <text class="body" x="470" y="106" text-anchor="middle">three-class Otsu,</text>
+  <text class="body" x="470" y="126" text-anchor="middle">per page:</text>
+  <text class="body" x="470" y="150" text-anchor="middle">paper</text>
+  <text class="body" x="470" y="168" text-anchor="middle">show-through</text>
+  <text class="body" x="470" y="186" text-anchor="middle">ink</text>
+
+  <!-- 3 Recto ink -->
+  <rect class="step" x="580" y="30" width="160" height="170" rx="10"/>
+  <text class="num" x="660" y="56" text-anchor="middle">3</text>
+  <text class="head" x="660" y="76" text-anchor="middle">Keep recto ink</text>
+  <text class="body" x="660" y="106" text-anchor="middle">darkest strokes</text>
+  <text class="body" x="660" y="126" text-anchor="middle">are seeds; ink grows</text>
+  <text class="body" x="660" y="146" text-anchor="middle">a few pixels into</text>
+  <text class="body" x="660" y="166" text-anchor="middle">fainter pixels; faint,</text>
+  <text class="body" x="660" y="186" text-anchor="middle">blurred verso is dropped</text>
+
+  <!-- 4-6 Non-text -->
+  <rect class="step" x="770" y="30" width="160" height="170" rx="10"/>
+  <text class="num" x="850" y="56" text-anchor="middle">4 – 6</text>
+  <text class="head" x="850" y="76" text-anchor="middle">Remove non-text</text>
+  <text class="body" x="850" y="106" text-anchor="middle">ruled lines:</text>
+  <text class="body" x="850" y="124" text-anchor="middle">long, thin, horizontal</text>
+  <text class="body" x="850" y="148" text-anchor="middle">rust: reddish areas</text>
+  <text class="body" x="850" y="166" text-anchor="middle">as red as rust</text>
+  <text class="body" x="850" y="190" text-anchor="middle">specks: tiny shapes</text>
+
+  <!-- Output -->
+  <rect class="io" x="960" y="30" width="160" height="170" rx="10"/>
+  <text class="head" x="1040" y="62" text-anchor="middle">Cleaned page</text>
+  <text class="body" x="1040" y="92" text-anchor="middle">&lt;name&gt;.png</text>
+  <text class="body" x="1040" y="110" text-anchor="middle">grayscale ink on white</text>
+  <text class="body" x="1040" y="140" text-anchor="middle">&lt;name&gt;.json</text>
+  <text class="body" x="1040" y="158" text-anchor="middle">metrics, checksum,</text>
+  <text class="body" x="1040" y="176" text-anchor="middle">review flags</text>
+
+  <!-- Arrows -->
+  <line class="arrow" x1="171" y1="115" x2="198" y2="115" marker-end="url(#arrow)"/>
+  <line class="arrow" x1="361" y1="115" x2="388" y2="115" marker-end="url(#arrow)"/>
+  <line class="arrow" x1="551" y1="115" x2="578" y2="115" marker-end="url(#arrow)"/>
+  <line class="arrow" x1="741" y1="115" x2="768" y2="115" marker-end="url(#arrow)"/>
+  <line class="arrow" x1="931" y1="115" x2="958" y2="115" marker-end="url(#arrow)"/>
+
+  <!-- Batch note -->
+  <rect class="box" x="10" y="226" width="1110" height="44" rx="8"/>
+  <text class="note" x="565" y="253" text-anchor="middle">Batch: pages are cleaned in parallel  ·  pages that already have a .json record are skipped  ·  input files are only read  ·  no output file is ever replaced</text>
+</svg>
