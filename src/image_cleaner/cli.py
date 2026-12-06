@@ -55,7 +55,8 @@ def _cmd_report(args: argparse.Namespace) -> int:
         line += f", {len(pending)} pending"
     print(line)
     for record in flagged:
-        print(f"{record['source']}: {'; '.join(record['flags'])}")
+        panel = f" (see {record['debug']})" if record.get("debug") else ""
+        print(f"{record['source']}: {'; '.join(record['flags'])}{panel}")
     return 0
 
 
@@ -85,7 +86,8 @@ def build_parser() -> argparse.ArgumentParser:
     run_cmd.add_argument("--jobs", "-j", type=int, default=os.cpu_count() or 1,
                          help="pages cleaned in parallel (default: number of CPUs)")
     run_cmd.add_argument("--debug", action="store_true",
-                         help="also write debug/<name>.jpg: original | classes | output")
+                         help="write debug/<name>.jpg (original | classes | output) for every "
+                              "page, not only for the pages flagged for review")
     run_cmd.set_defaults(handler=_cmd_run)
 
     report_cmd = commands.add_parser("report", help="list the pages flagged for review")

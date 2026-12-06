@@ -18,5 +18,6 @@ and the project uses [Semantic Versioning](https://semver.org/).
   pages that need review; `image-cleaner report` lists them.
 - Settings in a TOML file (`--config`); `image-cleaner settings` prints the
   defaults. An output folder refuses a run with different settings.
-- `--debug` writes, for each page, the original, the pixel classes and the
-  output side by side.
+- A side-by-side image of the original, the pixel classes and the output is
+  kept for every page flagged for review, and `image-cleaner report` gives its
+  path; `--debug` keeps one for every page.

@@ -3,12 +3,13 @@ import json
 from pathlib import Path
 
 import cv2
+import numpy as np
 import pytest
 
 from image_cleaner.batch import BatchError, discover, run, write_new
 from image_cleaner.cli import main
 from image_cleaner.config import Settings
-from synthetic import make_page
+from synthetic import PAPER_BGR, make_page
 
 
 def digest(folder: Path) -> dict[str, str]:
@@ -72,6 +73,18 @@ def test_failed_page_does_not_stop_the_batch_and_is_retried(scans, tmp_path):
     cv2.imwrite(str(broken), make_page(shape=(300, 400))[0])
     summary = run(scans, out, Settings())
     assert (summary.skipped, summary.done, summary.failed) == (3, 1, 0)
+
+
+def test_flagged_page_keeps_its_side_by_side_image_without_debug(scans, tmp_path, capsys):
+    cv2.imwrite(str(scans / "blank.png"), np.full((300, 400, 3), PAPER_BGR, dtype=np.uint8))
+    out = tmp_path / "out"
+    summary = run(scans, out, Settings())
+    assert summary.flagged == 1
+    assert [p.name for p in (out / "debug").iterdir()] == ["blank.jpg"]
+    assert json.loads((out / "blank.json").read_text())["debug"] == "debug/blank.jpg"
+    assert json.loads((out / "page-0.json").read_text())["debug"] is None
+    assert main(["report", str(out)]) == 0
+    assert "(see debug/blank.jpg)" in capsys.readouterr().out
 
 
 def test_parallel_run(scans, tmp_path):

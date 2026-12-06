@@ -6,7 +6,7 @@ described in `steps.py`, and the numbers match the README's diagram.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import cv2
 import numpy as np
@@ -30,8 +30,21 @@ class Result:
 
     image: np.ndarray  # grayscale uint8, recto ink on white
     metrics: dict
-    flags: list[str]
-    debug: np.ndarray | None = None  # BGR uint8 panel, only when asked
+    flags: list[str]  # reasons to review the page; empty if none
+    page: Page = field(repr=False)  # the state after the last step
+
+    def debug_panel(self) -> np.ndarray:
+        """Original | classes | output, side by side (BGR uint8). Classes:
+        black = kept ink, blue = strong seed, red = removed show-through,
+        orange = removed rust."""
+        page = self.page
+        classes = np.full(page.bgr.shape, 255, dtype=np.uint8)
+        classes[page.weak & ~page.kept] = (60, 60, 230)
+        if "rust" in page.removed:
+            classes[page.weak & page.removed["rust"]] = (0, 150, 255)
+        classes[page.kept] = (0, 0, 0)
+        classes[page.strong & page.kept] = (160, 60, 0)
+        return np.hstack([page.bgr, classes, cv2.cvtColor(self.image, cv2.COLOR_GRAY2BGR)])
 
 
 def build_pipeline(settings: Settings) -> list[Step]:
@@ -51,7 +64,7 @@ def build_pipeline(settings: Settings) -> list[Step]:
     return steps
 
 
-def clean(bgr: np.ndarray, settings: Settings, debug: bool = False) -> Result:
+def clean(bgr: np.ndarray, settings: Settings) -> Result:
     """Clean one page given as a BGR uint8 image."""
     page = Page.from_bgr(bgr)
     for step in build_pipeline(settings):
@@ -66,8 +79,7 @@ def clean(bgr: np.ndarray, settings: Settings, debug: bool = False) -> Result:
     page.metrics["ink_ratio"] = round(ink, 5)
     page.metrics["removed_ratio"] = round(max(candidates - ink, 0.0), 5)
 
-    panel = _debug_panel(page, out) if debug else None
-    return Result(image=out, metrics=page.metrics, flags=review(page, settings), debug=panel)
+    return Result(image=out, metrics=page.metrics, flags=review(page, settings), page=page)
 
 
 def review(page: Page, settings: Settings) -> list[str]:
@@ -82,14 +94,3 @@ def review(page: Page, settings: Settings) -> list[str]:
         flags.append("show-through and ink are hard to tell apart")
     return flags
 
-
-def _debug_panel(page: Page, out: np.ndarray) -> np.ndarray:
-    """Original | classes | output. Classes: black = kept ink, blue = strong
-    seed, red = removed show-through, orange = removed rust."""
-    classes = np.full(page.bgr.shape, 255, dtype=np.uint8)
-    classes[page.weak & ~page.kept] = (60, 60, 230)
-    if "rust" in page.removed:
-        classes[page.weak & page.removed["rust"]] = (0, 150, 255)
-    classes[page.kept] = (0, 0, 0)
-    classes[page.strong & page.kept] = (160, 60, 0)
-    return np.hstack([page.bgr, classes, cv2.cvtColor(out, cv2.COLOR_GRAY2BGR)])

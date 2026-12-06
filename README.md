@@ -39,11 +39,11 @@ Each `scans/<name>.<ext>` gives:
 |---|---|
 | `cleaned/<name>.png` | the cleaned page, grayscale |
 | `cleaned/<name>.json` | source checksum, settings, metrics, and the reasons it was flagged for review, if any |
-| `cleaned/debug/<name>.jpg` | with `--debug`: original, pixel classes, output side by side |
+| `cleaned/debug/<name>.jpg` | original, pixel classes and output side by side: for every page flagged for review, and for all pages with `--debug` |
 | `cleaned/settings.toml` | the settings used for every page of this folder |
 | `cleaned/logs/run-<time>.log` | one log per run |
 
-Options: `--jobs N` cleans N pages in parallel (default: all CPUs), `--config FILE` reads settings from a TOML file, `--debug` writes the debug images.
+Options: `--jobs N` cleans N pages in parallel (default: all CPUs), `--config FILE` reads settings from a TOML file, `--debug` writes the side-by-side image for every page, not only for the flagged ones.
 
 ### Restarting a job
 
@@ -66,6 +66,8 @@ prints how many pages are done and pending, and lists the pages flagged for revi
 - a lot of ink kept (show-through or background may remain);
 - show-through and ink hard to tell apart.
 
+Each flagged page comes with its side-by-side image in `cleaned/debug/`, whose path the report gives, so the reviewer can see what was kept and removed.
+
 ### Settings
 
 ```sh
@@ -75,7 +77,7 @@ image-cleaner settings > my-settings.toml
 prints the defaults, each documented in [config.py](src/image_cleaner/config.py).
 A settings file may contain only the values to change.
 
-In the debug images, the middle panel shows black for kept ink, blue for the darkest strokes the kept ink grows from, red for removed show-through, and orange for removed rust.
+In the side-by-side images, the middle panel shows black for kept ink, blue for the darkest strokes the kept ink grows from, red for removed show-through, and orange for removed rust.
 
 ## How it works
 

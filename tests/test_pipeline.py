@@ -74,5 +74,5 @@ def test_reddish_brown_ink_is_kept():
 
 def test_debug_panel_is_three_images_wide():
     scan, _, _ = make_page(shape=(200, 300))
-    result = clean(scan, Settings(), debug=True)
-    assert result.debug.shape == (200, 900, 3)
+    result = clean(scan, Settings())
+    assert result.debug_panel().shape == (200, 900, 3)

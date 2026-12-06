@@ -4,7 +4,8 @@ Output folder layout, for an input `<name>.<ext>`:
 
     <name>.png           the cleaned page
     <name>.json          metrics and flags; written last, it marks the page done
-    debug/<name>.jpg     with --debug: original | classes | output
+    debug/<name>.jpg     original | classes | output, side by side: for every
+                         page flagged for review, and for all pages with --debug
     settings.toml        the settings every page of this folder was cleaned with
     logs/run-<time>.log  one log per run
 
@@ -164,15 +165,17 @@ def process_page(source: Path, output_dir: Path, settings: Settings, debug: bool
     started = time.monotonic()
     files = PageFiles.of(source, output_dir)
     raw = source.read_bytes()  # read once: the hash is of the bytes cleaned
-    result = clean(decode(raw, source.name), settings, debug=debug)
+    result = clean(decode(raw, source.name), settings)
     write_new(files.image, encode(result.image, ".png"))
-    if debug and result.debug is not None:
+    keep_panel = debug or bool(result.flags)  # a reviewer needs to see why
+    if keep_panel:
         files.debug.parent.mkdir(exist_ok=True)
-        write_new(files.debug, encode(result.debug, ".jpg", (cv2.IMWRITE_JPEG_QUALITY, 85)))
+        write_new(files.debug, encode(result.debug_panel(), ".jpg", (cv2.IMWRITE_JPEG_QUALITY, 85)))
     record = {
         "source": source.name,
         "source_sha256": hashlib.sha256(raw).hexdigest(),
         "output": files.image.name,
+        "debug": files.debug.relative_to(output_dir).as_posix() if keep_panel else None,
         "tool_version": __version__,
         "settings": settings.fingerprint(),
         "seconds": round(time.monotonic() - started, 2),
